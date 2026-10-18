@@ -10,7 +10,7 @@ import fonts.fontAwesome;
 /*DSG{{*/
 frmXray = win.form(text="WinXray ";right=959;bottom=591;bgcolor=0xFFFFFF)
 frmXray.add(
-btnChangeServer={cls="plus";text="手动换服";left=872;top=366;right=945;bottom=398;align="left";bgcolor=0xB0B28F;border={radius=4};db=1;dr=1;font=LOGFONT(h=-13);notify=1;textPadding={left=6};z=10};
+btnChangeServer={cls="plus";text="换一个";left=872;top=366;right=945;bottom=398;bgcolor=0xB0B28F;border={radius=4};db=1;dr=1;font=LOGFONT(h=-13);notify=1;textPadding={left=6};z=10};
 btnEditPacOrUwp={cls="plus";text="编辑PAC";left=308;top=361;right=414;bottom=376;align="left";db=1;dr=1;font=LOGFONT(h=-13);iconStyle={align="left";font=LOGFONT(h=-13;name='FontAwesome');padding={left=12}};iconText='\uF1C4';notify=1;textPadding={left=30};z=7};
 btnImportServerFromClipBd={cls="plus";text="批量导入链接";left=308;top=382;right=441;bottom=399;align="left";db=1;dr=1;font=LOGFONT(h=-13);iconStyle={align="left";font=LOGFONT(h=-13;name='FontAwesome');padding={left=12}};iconText='\uF196 ';notify=1;textPadding={left=30};z=8};
 btnTcping={cls="plus";text="检测并连接最快服务器";left=674;top=366;right=868;bottom=398;align="left";bgcolor=0xB0B28F;border={radius=4};db=1;dr=1;font=LOGFONT(h=-13);iconStyle={align="left";font=LOGFONT(h=-13;name='FontAwesome');padding={left=18}};iconText='\uF012';notify=1;textPadding={left=42};z=3};
@@ -622,9 +622,9 @@ var taskQueueA = thread.works(5,
 
 
         var lastStatusCode;
-        for(i=1;5;1){
+        for(i=1;3;1){
             var restClient = web.rest.client(, httpProxyAddress);
-            restClient._http.setTimeouts(2000,2000,2000); //连接超时, 请求超时, 接收超时
+            restClient._http.setTimeouts(4000,5000,5000); //连接超时, 请求超时, 接收超时
 
         //    var timeTick = time.tick();
             var ret = restClient.get("https://www.google.com/generate_204");
@@ -1046,7 +1046,7 @@ frmXray.onStartXrayFailed = function(outboundIndex,outboundAddress,timerTesting)
 	}
 	
 	//处理失败(被更换）节点
-	if(!isManualSwitch){//非手动切换情况
+	if( frmXray.chkAutoTest.checked && !isManualSwitch ){//非手动切换情况
 		
 		listview.setItemText("不可用",outboundIndex,7);
 			if(config.proxy.outbounds[outboundIndex].failedCount) {
@@ -1056,7 +1056,7 @@ frmXray.onStartXrayFailed = function(outboundIndex,outboundAddress,timerTesting)
 				config.proxy.outbounds[outboundIndex].failedCount = 1;
 			}
 	}
-	isManualSwitch = false;
+	
 		
 	if(config.proxy.outbounds[outboundIndex].lastValiable){ 
 		listview.setItemText("上次可用："+config.proxy.outbounds[outboundIndex].lastValiable,outboundIndex,8);
@@ -1074,7 +1074,7 @@ frmXray.onStartXrayFailed = function(outboundIndex,outboundAddress,timerTesting)
 	//	if(frmXray.chkAutoTest.checked || (isManualSwitch && !timerTesting)){
 			
 //	debug.log.print("isManualSwitch:",isManualSwitch,"timerTesting:",timerTesting);	
-	if(frmXray.chkAutoTest.checked ) {
+	if( frmXray.chkAutoTest.checked ) {
 			var next = null;
 			//给每一个没有延迟数据的节点设默认值
 		//	if(!config.proxy.outbounds[next[1]].replyDelay ) 	config.proxy.outbounds[next[1]].replyDelay = 2000;	
@@ -1230,10 +1230,11 @@ frmXray.onStartXrayFailed = function(outboundIndex,outboundAddress,timerTesting)
 			trafficTimerId = null;
 			//console.dump(config.proxy.outbounds[next[1]]);
 			//activeOutbound(next[1],next[2],enableRetry);//根据是否勾选"重连"来决定是否要后面要继续
-
+			
 			switchOutbound(next[1],next[2],false);//根据是否勾选"重连"来决定是否要后面要继续
 			
 	}
+	isManualSwitch = false;
 				
 	//	}		
 
@@ -1830,6 +1831,7 @@ frmXray.btnChangeServer.oncommand=function(){
 	//	frmXray.chkAutoTest.checked = false;
 		//config.proxy.searchMode = false;		
 		isManualSwitch = true;
+		frmXray.chkAutoTest.checked = true;
 		frmXray.edit.print("手动更换服务器"); 
 		
 		
@@ -2080,7 +2082,7 @@ frmXray.listview.onnotify = function(id,code,ptr){
 		case 0xFFFFFFFD/*_NM_DBLCLK*/ {//双击
 			var nm = frmXray.listview.getNotifyMessage(code,ptr);
 			if( nm ){
-				frmXray.chkAutoTest.checked=false;//手动选择服务器后不再异常重连
+				
 				//frmXray.chkAutoTest.oncommand();
 				import debug.log
 				//if(!frmXray.chkSearchMode.checked) {debug.log.print("chkSearchMode.checked is unchecked")}
@@ -2103,6 +2105,7 @@ for b,v in table.eachIndex(config.proxy.outbounds){
 				//activeOutbound(nm.iItem,frmXray.listview.getItemText(nm.iItem,2),false); 
 				//frmXray.clearInterval(trafficTimerId);
 				//trafficTimerId = null;
+				frmXray.chkAutoTest.checked=false;//手动选择服务器后不再异常重连
 				isManualSwitch = true;
 				switchOutbound(nm.iItem,frmXray.listview.getItemText(nm.iItem,2),false); 
 			}
@@ -2198,6 +2201,7 @@ for b,v in table.eachIndex(config.proxy.outbounds){
 						}
 */
 						//activeOutbound(currentIdx,frmXray.listview.getItemText(currentIdx,2),false)
+						frmXray.chkAutoTest.checked=false;//手动选择服务器后不再异常重连
 						isManualSwitch = true;
 						switchOutbound(currentIdx,frmXray.listview.getItemText(currentIdx,2),false)
 					}

@@ -858,8 +858,17 @@ fetchSubscription = function(url,showProgress){
 	var form;
 	if(showProgress) form = openSubscribeProgressDlg(url);
 
-	// 放到独立线程执行，避免抓取期间冻结界面（win.invoke 等待时会泵消息）
-	var content = ..win.invoke( fetchUrlRaw, url );
+	// 放到独立线程执行，避免抓取期间冻结界面（invokeAndWait 等待时会泵消息）
+	//
+	// 【必须用 ..thread.invokeAndWait，不能用 ..win.invoke】
+	// win.invoke 本身就是 thread.invokeAndWait 的别名（见 lib\win\_.aardio:501），
+	// 但它定义在 win 库本体里；本模块顶部只 import 了 win.clip，
+	// aardio 会为 win.clip 自动补出父级命名空间 —— 于是 global.win 只是一个
+	// 「只有 clip 一个成员的空壳表」，win.invoke 为 null。
+	// 订阅解析跑在 thread.manage 工作线程、订阅抓取子进程里，那里的 win 全都是空壳，
+	// 调用即抛「不支持此操作:call / 名字:'invoke' / 类型:null」，实测可稳定复现。
+	// thread 是内置库，任何线程 / 子进程都无条件可用，所以改用 thread。
+	var content = ..thread.invokeAndWait( fetchUrlRaw, url );
 
 	closeSubscribeProgressDlg(form);
 	// 记录响应指纹，供自动更新时判断内容是否变化
@@ -952,9 +961,15 @@ importFromString = function(str,subscribeUrl,subps){
 				debug.log.print('发现了 '+#urlmap+' 个订阅，正在导入中');
 				clashHandled = true;
 				for(i=1;#urlmap;1){
-					var impOutbounds = importFromUrl(urlmap[i]);
-					if(impOutbounds){
+					// 单个 provider 失败（死链 / DNS / 子线程异常）不能拖垮整次解析：
+					// 本函数常在后台线程或订阅抓取子进程里执行，任何未捕获异常都会让
+					// 调用方彻底拿不到结果（并且可能连带把收割端卡死）。
+					var ok,impOutbounds = ..call(function(u){ return importFromUrl(u) },null,urlmap[i]);
+					if(ok && impOutbounds){
 						..table.append(clashMerged,impOutbounds);
+					}
+					elseif(!ok){
+						debug.log.print('[proxy-providers] 导入失败:',urlmap[i],tostring(impOutbounds));
 					}
 				}
 			}
@@ -2738,8 +2753,19 @@ updateSubscription = function(outbondSubscribeUrlMap){
 		}
 
 		// 解析
-		var nodes = xray.outbounds.importFromString(text,task.url);
-		..thread.set(task.key, nodes ? nodes : "");
+		// 【必须兜底】解析可能抛异常。若在 ..thread.set 之前就抛错，收割端会一直
+		// 读到 null（它把 null 当作「还没完成」），while(#pending) 永久空转 ——
+		// 现象就是「订阅一直结束不了、日志停在最后一条 [任务] 之后完全不动」。
+		// 所以异常路径也必须写回一个非 null 值，保证收割端一定能收到「已完成」。
+		var ok,nodes = ..call(function(){
+			return xray.outbounds.importFromString(text,task.url);
+		},null);
+		if(!ok){
+			debug.log.print("[任务] 解析异常:",task.url,tostring(nodes));
+			..thread.set(task.key,"");
+			return;
+		}
+		..thread.set(task.key, type(nodes)==type.table ? nodes : "");
 	};
 	// limit = 并发上限（必须 < 64：thread.waitOne 一次最多等 64 个句柄）
 	var manage = ..thread.manage(BATCH_SIZE);
@@ -2840,19 +2866,36 @@ updateSubscription = function(outbondSubscribeUrlMap){
 				var pending = [];
 				for(k=start;stop;1) ..table.push(pending,k);
 
+				// 【防挂死】给每个任务一个最长等待时间。
+				// thread.get 把 null 当作「尚未完成」，而工作线程若在 thread.set 之前
+				// 异常退出（历史上就是 win.invoke 为 null 抛错），该 key 永远是 null，
+				// 没有超时的话这里会 while 空转到天荒地老 —— 这正是「订阅一直结束不了」。
+				var TASK_TIMEOUT = 180000;	// 单任务最长等待（毫秒）
+				var deadlines = {};
+				for(k=start;stop;1) deadlines[k] = ..time.tick() + TASK_TIMEOUT;
+
 				while(#pending){
 					var stillPending = [];
+					var gotResult = false;	// 本轮是否真的收到了结果（超时不算进展）
 					for(i=1;#pending;1){
 						var pk = pending[i];
 						var key = keyPrefix ++ tostring(pk);
 						var nodes = ..thread.get(key);
 
 						if(nodes === null){			// 尚未完成
+							if( ..time.tick() > deadlines[pk] ){
+								// 超时：丢弃该任务，但不影响这一批其他任务与整次订阅更新
+								var msg = "[任务] 等待超时（" ++ (TASK_TIMEOUT/1000) ++ "秒），已放弃:" ++ tostring(tasks[pk].url);
+								debug.log.print(msg);
+								uiPrint(msg);
+								continue;
+							}
 							..table.push(stillPending,pk);
 							continue;
 						}
 
 						..thread.set(key,null);		// 立即释放跨线程共享区内存
+						gotResult = true;
 						if(type(nodes)==type.table){
 							var added = addNodes(nodes);	// ← 完成一批就立即去重合并
 							uiPrint("[任务] " ++ tasks[pk].url ++ " 获得 " ++ #nodes ++ " 个，" ++ " 新增 " ++ added ++ " 个唯一节点，累计 " ++ #impOutbounds);
@@ -2862,8 +2905,11 @@ updateSubscription = function(outbondSubscribeUrlMap){
 						
 					}
 
-					if(#stillPending == #pending){
-						// 本批尚无任何结果：稍等片刻（thread.delay 会泵界面消息，不会卡界面）
+					// 只要还有没完成的任务、且本轮一个结果都没收到，就稍等片刻。
+					// 不能写 #stillPending == #pending：一旦有任务超时被丢弃，
+					// 这个等式就不成立，会变成「无延时紧凑轮询」空转烧 CPU。
+					if(#stillPending && !gotResult){
+						// thread.delay 会泵界面消息，等待期间界面不卡、进度框照常动画
 						..thread.delay(20);
 					}
 					pending = stillPending;

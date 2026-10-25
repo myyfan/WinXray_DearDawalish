@@ -353,7 +353,7 @@ winform.btnAdd.oncommand = function(id,event){
 	var url = win.clip.read();
 	//console.dump(url);
 
-	url = url ? string.trim(url,'"\'\s\t\r\n ');
+	url = url ? string.trim(url,'"\' \t\r\n');
 	//console.dump(url);
 	url=string.split(url,'<\r\n>',);
 	//console.dump(url);

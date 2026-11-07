@@ -552,4 +552,67 @@ subscribe("uiCommand.HotkeyChanged",function(...){
 } )
 publish("uiCommand.HotkeyChanged");
 
+/*启动后自动更新订阅{{*/
+/*
+在「配置 > 订阅」页面勾选「启动10分钟后自动更新订阅」后：
+	程序启动 → 等待 10 分钟 → 执行一次订阅更新（与「更新订阅」按钮等价）
+	之后每 N 小时（N = 同页面的「更新周期(小时)」）再执行一次。
+
+为什么首次要等 10 分钟：
+	开机自启时代理内核、系统代理、网卡/DNS 都还没稳定，
+	立刻抓取容易整批失败（还会因为失败反复重试而拖慢启动）。
+
+取消勾选、或修改小时数，都会由 subscriptionConfig.aardio 调用
+mainForm.scheduleSubscriptionUpdate() 立刻重新排程。
+*/
+var subUpdateTimerId;
+
+mainForm.scheduleSubscriptionUpdate = function(){
+	win.clearTimeout(subUpdateTimerId);
+	subUpdateTimerId = null;
+
+	if(!config.subscribe.autoUpdateOnStartup){
+		return; //没勾选：只清定时器
+	}
+
+	//每轮都重新读取小时数：这样改配置后，下一轮立即按新周期走
+	var nextPeriod = function(){
+		var hours = tonumber(config.subscribe.updateIntervalHours);
+		if(!hours || hours <= 0) hours = 12;
+		return math.floor(hours * 3600 * 1000);
+	};
+
+	var arming;
+	arming = function(delay){
+		subUpdateTimerId = win.setTimeout(function(){
+			subUpdateTimerId = null;
+
+			//组织「已启用」的订阅地址，与「更新订阅」按钮的逻辑保持一致
+			var outbondSubscribeUrlMap = {};
+			var cfgSubscribeUrls = config.subscribe.subscribeUrls;
+			for(i=#cfgSubscribeUrls;1;-1){
+				var sub = cfgSubscribeUrls[i];
+				if( sub && sub.checked === "启用" && #sub.url ){
+					outbondSubscribeUrlMap[sub.url] = true;
+				}
+			}
+
+			if(table.count(outbondSubscribeUrlMap)){
+				import xray.outbounds;
+				xray.outbounds.updateSubscription(outbondSubscribeUrlMap);
+			}
+
+			//排下一次（期间用户可能已经取消勾选）
+			if(config.subscribe.autoUpdateOnStartup){
+				arming(nextPeriod());
+			}
+		},delay);
+	};
+
+	arming(10 * 60 * 1000); //首次：启动后 10 分钟
+};
+
+mainForm.scheduleSubscriptionUpdate();
+/*}}*/
+
 return win.loopMessage();

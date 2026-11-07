@@ -3,14 +3,17 @@ import win.ui;
 /*DSG{{*/
 var winform = win.form(text="aardio form";right=892;bottom=564;bgcolor=0xFFFFFF)
 winform.add(
-btnAdd={cls="plus";text="添加订阅";left=10;top=4;right=143;bottom=31;align="left";dl=1;dt=1;font=LOGFONT(h=-15);iconStyle={align="left";font=LOGFONT(h=-13;name='FontAwesome');padding={left=12}};iconText='\uF196 ';notify=1;textPadding={left=30};z=5};
-btnLinkRule={cls="plus";text="链接提取规则";left=556;top=512;right=712;bottom=548;align="left";db=1;dr=1;font=LOGFONT(h=-13);iconStyle={align="left";font=LOGFONT(h=-13;name='FontAwesome');padding={left=22}};iconText='\uF0C1';notify=1;textPadding={left=40};z=8};
-btnRemove={cls="plus";text="移除选中订阅";left=143;top=4;right=290;bottom=31;align="left";dl=1;dt=1;font=LOGFONT(h=-15);iconStyle={align="left";font=LOGFONT(h=-13;name='FontAwesome');padding={left=12}};iconText='\uF014';notify=1;textPadding={left=30};z=6};
-btnUpdate={cls="plus";text="更新订阅";left=726;top=512;right=848;bottom=548;align="left";bgcolor=0xB0B28F;db=1;dr=1;font=LOGFONT(h=-13);iconStyle={align="left";font=LOGFONT(h=-13;name='FontAwesome');padding={left=22}};iconText='\uF0C7';notify=1;textPadding={left=40};z=1};
-chkAll={cls="plus";text="全部启用";left=11;top=489;right=118;bottom=520;align="left";bgcolor=0xFFFFFF;db=1;dl=1;font=LOGFONT(h=-16);iconStyle={align="left";font=LOGFONT(h=-16;name='FontAwesome')};iconText='\uF0C8';notify=1;textPadding={left=19};z=3};
-chkAutoRefreshSubscription={cls="plus";text="允许出站服务器异常自动刷新订阅";left=11;top=524;right=527;bottom=555;align="left";bgcolor=0xFFFFFF;db=1;dl=1;dr=1;font=LOGFONT(h=-16);iconStyle={align="left";font=LOGFONT(h=-16;name='FontAwesome')};iconText='\uF0C8';notify=1;textPadding={left=19};z=2};
-listview={cls="listview";left=10;top=36;right=883;bottom=477;db=1;dl=1;dr=1;dt=1;edge=1;fullRow=1;gridLines=1;z=4};
-static={cls="static";text="双击上面单元格可直接编辑";left=678;top=486;right=848;bottom=507;align="right";color=0xA4A0A0;db=1;dr=1;transparent=1;z=7}
+btnAdd={cls="plus";text="添加订阅";left=10;top=4;right=143;bottom=31;align="left";anchors={left=1;top=1};font=LOGFONT(h=-15);iconStyle={align="left";font=LOGFONT(h=-13;name='FontAwesome');padding={left=12}};iconText='\uF196 ';notify=1;textPadding={left=30};z=5};
+btnLinkRule={cls="plus";text="链接提取规则";left=556;top=512;right=712;bottom=548;align="left";anchors={right=1;bottom=1};font=LOGFONT(h=-13);iconStyle={align="left";font=LOGFONT(h=-13;name='FontAwesome');padding={left=22}};iconText='\uF0C1';notify=1;textPadding={left=40};z=8};
+btnRemove={cls="plus";text="移除选中订阅";left=143;top=4;right=290;bottom=31;align="left";anchors={left=1;top=1};font=LOGFONT(h=-15);iconStyle={align="left";font=LOGFONT(h=-13;name='FontAwesome');padding={left=12}};iconText='\uF014';notify=1;textPadding={left=30};z=6};
+btnUpdate={cls="plus";text="更新订阅";left=726;top=512;right=848;bottom=548;align="left";anchors={right=1;bottom=1};bgcolor=0xB0B28F;font=LOGFONT(h=-13);iconStyle={align="left";font=LOGFONT(h=-13;name='FontAwesome');padding={left=22}};iconText='\uF0C7';notify=1;textPadding={left=40};z=1};
+chkAll={cls="plus";text="全部启用";left=11;top=489;right=118;bottom=520;align="left";anchors={left=1;bottom=1};bgcolor=0xFFFFFF;font=LOGFONT(h=-16);iconStyle={align="left";font=LOGFONT(h=-16;name='FontAwesome')};iconText='\uF0C8';notify=1;textPadding={left=19};z=3};
+chkAutoRefreshSubscription={cls="plus";text="允许出站服务器异常自动刷新订阅";left=11;top=524;right=527;bottom=555;align="left";anchors={left=1;right=1;bottom=1};bgcolor=0xFFFFFF;font=LOGFONT(h=-16);iconStyle={align="left";font=LOGFONT(h=-16;name='FontAwesome')};iconText='\uF0C8';notify=1;textPadding={left=19};z=2};
+chkAutoUpdateOnStartup={cls="plus";text="启动10分钟后自动更新订阅";left=126;top=489;right=359;bottom=520;align="left";anchors={left=1;bottom=1};bgcolor=0xFFFFFF;font=LOGFONT(h=-16);iconStyle={align="left";font=LOGFONT(h=-16;name='FontAwesome')};iconText='\uF0C8';notify=1;textPadding={left=19};z=10};
+editUpdateInterval={cls="edit";left=448;top=491;right=490;bottom=519;align="center";anchors={left=1;bottom=1};edge=1;font=LOGFONT(h=-15);z=11};
+lbUpdateInterval={cls="static";text="更新周期(小时)";left=349;top=498;right=445;bottom=519;align="right";anchors={left=1;bottom=1};color=0xA4A0A0;transparent=1;z=9};
+listview={cls="listview";left=10;top=36;right=883;bottom=477;anchors={left=1;top=1;right=1;bottom=1};edge=1;fullRow=1;gridLines=1;z=4};
+static={cls="static";text="双击上面单元格可直接编辑";left=678;top=486;right=848;bottom=507;align="right";anchors={right=1;bottom=1};color=0xA4A0A0;transparent=1;z=7}
 )
 /*}}*/
 
@@ -18,7 +21,8 @@ import style;
 import  xray.outbounds;
 
 winform.chkAutoRefreshSubscription.skin(style.checkBox);  
-winform.chkAll.skin(style.checkBox); 
+winform.chkAll.skin(style.checkBox);
+winform.chkAutoUpdateOnStartup.skin(style.checkBox); 
 winform.btnAdd.skin(style.plainButton);
 
 winform.listview.insertColumn("",20) 
@@ -62,6 +66,10 @@ var reloadSubscriptions = function(){
 	isOnCheckAll =0;
 } 
 reloadSubscriptions();
+
+//「启动后自动更新订阅」相关控件的初始状态
+winform.chkAutoUpdateOnStartup.checked = config.subscribe.autoUpdateOnStartup;
+winform.editUpdateInterval.text = tostring( config.subscribe.updateIntervalHours : 12 );
 
 winform.loadSubscriptionsOnce = function(){
 	reloadSubscriptions();
@@ -274,6 +282,53 @@ winform.btnUpdate.oncommand = function(id,event){
 	//publish("uiCommand.restartxrayCore");//刷新视图，重新开始测速
 	winform.btnUpdate.disabledText = null;
 }
+
+/*启动后自动更新订阅{{*/
+// 勾选后：程序启动 10 分钟执行第一次订阅更新，
+// 之后按右侧「更新周期(小时)」循环执行（定时器实现在 main.aardio）。
+winform.chkAutoUpdateOnStartup.oncommand = function(id,event){
+	config.subscribe.autoUpdateOnStartup = winform.chkAutoUpdateOnStartup.checked;
+	config.subscribe.save();
+
+	//立即重新排程：勾选=重新从 10 分钟开始计时；取消=清掉定时器
+	if( ..mainForm.scheduleSubscriptionUpdate ){
+		..mainForm.scheduleSubscriptionUpdate();
+	}
+}
+
+// 读取并校验「更新周期(小时)」：限制 1 ~ 720 小时，非法输入回落为原值
+var applyUpdateIntervalHours = function(){
+	var hours = tonumber(winform.editUpdateInterval.text);
+	if( !hours || hours <= 0 ){
+		hours = config.subscribe.updateIntervalHours : 12;
+	}
+
+	hours = math.floor(hours);
+	if(hours < 1) hours = 1;
+	if(hours > 720) hours = 720;
+
+	config.subscribe.updateIntervalHours = hours;
+	winform.editUpdateInterval.text = tostring(hours);
+	config.subscribe.save();
+
+	if( ..mainForm.scheduleSubscriptionUpdate ){
+		..mainForm.scheduleSubscriptionUpdate();
+	}
+}
+
+// 离开输入框时生效（点其它控件、切换选项卡、关窗口前都会触发）
+winform.editUpdateInterval.onFocusLost = function(){
+	applyUpdateIntervalHours();
+}
+
+// 回车立即生效
+winform.editUpdateInterval.wndproc = function(hwnd,message,wParam,lParam){
+	if( message == 0x100/*_WM_KEYDOWN*/ && wParam == 0xD/*_VK_RETURN*/ ){
+		applyUpdateIntervalHours();
+		return true;
+	}
+}
+/*}}*/
 
 //「链接提取规则」按钮：编辑「订阅地址后缀白名单」和「需要二次访问的域名名单」
 winform.btnLinkRule.skin(style.plainButton)

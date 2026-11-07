@@ -53,6 +53,17 @@ if(config.subscribe.autoRefreshSubscription === null){
 	config.subscribe.autoRefreshSubscription = false;
 }
 
+// 启动后自动更新订阅：勾选后，程序启动 10 分钟执行第一次订阅更新，
+// 之后按「更新周期（小时）」循环执行（在「配置 > 订阅」页面设置）。
+if(config.subscribe.autoUpdateOnStartup === null){
+	config.subscribe.autoUpdateOnStartup = false;
+}
+
+// 自动更新的周期间隔（小时）。0、负数、非法值一律按默认 12 小时处理。
+if(!config.subscribe.updateIntervalHours || config.subscribe.updateIntervalHours <= 0){
+	config.subscribe.updateIntervalHours = 12;
+}
+
 if(!config.subscribe.subscribeUrls){
 	config.subscribe.subscribeUrls = {
 		fields =  {"";"checked";"ps";"url";}

@@ -102,7 +102,7 @@ config.__resetDefaultCore = function(){
     "inbounds":{
         {
             "listen":"0.0.0.0",
-            "port":1081,
+            "port":10001,
             "protocol":"socks",
             "tag":"proxy",
             "settings":{
@@ -119,7 +119,7 @@ config.__resetDefaultCore = function(){
         },
         {
             "listen":"0.0.0.0",
-            "port":1082,
+            "port":10002,
             "protocol":"http",
             "tag":"http_proxy",
             "settings":{
@@ -135,7 +135,7 @@ config.__resetDefaultCore = function(){
         },
         {
             "listen":"127.0.0.1",
-            "port":1083,
+            "port":10003,
             "protocol":"dokodemo-door",
             "tag":"api",
             "settings":{

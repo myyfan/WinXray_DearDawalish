@@ -27,8 +27,9 @@ corePath = ..io.fullpath("/core/xray/xray.exe");
 
 
 var inbounds = ..config.core.default[["inbounds"]];
-var apiPort = inbounds[3].port;
-//apiPort = 1083;   //（旧默认值 10084 已统一为 1083）
+// 【设计】API 端口由 SOCKS 派生（SOCKS+2），配置里的旧值不再可信：
+//   运行期以 xray.core.apiPort 为权威值，这里只是模块加载时的兜底。
+var apiPort = ..xray.core[["apiPort"]] || inbounds[3].port || 10003;
 
 reset = function(){
 	import debug
@@ -36,7 +37,7 @@ reset = function(){
 	if( prcsCmd ){ prcsCmd.terminate();prcsCmd = null; }
 	import xray.core;
 
-	port = '--server=127.0.0.1:'+apiPort;
+	port = '--server=127.0.0.1:'+ (..xray.core[["apiPort"]] || apiPort);
 
 	getPath = function(){
 		import debug

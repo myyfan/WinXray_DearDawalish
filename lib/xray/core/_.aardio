@@ -144,9 +144,8 @@ isInboundPortChanged = function(){
 		return true;
 	}	
 	
-	// 判断socksProxyPort和httpProxPort与配置文件中的端口是否相等
-	// 只要有一个不一样，返回的就是false
-	return (inbounds[1].port!=socksProxyPort) || (inbounds[2].port!=httpProxPort)
+	// 【设计】HTTP/API 由 SOCKS 派生，只需比较 SOCKS 基准端口
+	return (inbounds[1].port!=socksProxyPort)
 }
 
 // xray进程
@@ -160,6 +159,64 @@ isInboundPortChanged = function(){
 // xray启动中，注意最后需要置为false表示启动结束，否则再次选择节点时会失败
 var xrayStarting;
 import process.job.limitKill;
+
+// ==================== 内核启动就绪校验 ====================
+// 【为什么要校验】process.popen 成功只代表「进程被创建」，不代表内核真的启动成功：
+//   Xray 遇到非法出站配置（例如 vless 但既无 TLS 也无其它加密，且地址是公网域名/IP）
+//   或入站端口冲突时，会打印 "Failed to start: ..." 后立即退出。
+//   此时 prcsxray 对象仍然存在（只是进程已死），原代码会无条件发布
+//   「已启动代理服务器」，于是之后每一次 API 调用都只报
+//   「无法连接 Xray API: 127.0.0.1:端口」，把真正的原因（配置非法）彻底掩盖。
+// 这里用两个判据确认内核是否真的就绪：
+//   ① 进程是否仍然存活（stillActive）
+//   ② API 端口是否真的进入监听状态（连接探测，复用 isPortOccupied）
+// 返回值：true = 就绪；null,错误信息 = 启动失败（进程已退出）
+waitCoreReady = function(port,timeout){
+	timeout = tonumber(timeout) : 10000;
+	var begin = ..time.tick();
+
+	while( ..time.tick() - begin < timeout ){
+		// ① 进程已退出 → 内核拒绝启动，读取它自己的报错
+		if( !prcsxray || !prcsxray.stillActive() ){
+			var all,errOut,exitCode;
+			if( prcsxray ){
+				// 进程已结束，readAll 会立即返回；参数 2 为 true 表示读取后关闭管道
+				all,errOut,exitCode = prcsxray.readAll(65536,true);
+				prcsxray = null;   // 对象已关闭，置空以便下次仍能重新启动内核
+			}
+
+			var detail = "";
+			if( errOut && #errOut ) detail = errOut;
+			elseif( all && #all ) detail = all;
+
+			detail = ..string.trim(detail);
+			if( #detail > 800 ) detail = ..string.right(detail,800);
+
+			var msg = "Xray 内核启动失败（进程已退出";
+			if( exitCode !== null ) msg = msg ++ "，退出代码 " ++ exitCode;
+			msg = msg ++ "）";
+			if( #detail ){
+				msg = msg ++ "：" ++ detail;
+				..publish("uiCommand.print","【Xray 内核启动失败】" ++ detail);
+			}
+			return null,msg;
+		}
+
+		// ② API 端口已监听 → 内核就绪
+		if( isPortOccupied(port,0.05) ){
+			return true;
+		}
+
+		// thread.delay 在界面线程中会正常处理窗口消息，不会卡死界面
+		..thread.delay(50);
+	}
+
+	// ③ 进程存活但端口迟迟未就绪：不强行终止（可能只是加载 geo 数据较慢），
+	//    只发警告；后续调用若失败会由调用方报错。
+	..publish("uiCommand.print","警告：Xray 内核已启动，但 API 端口 " ++ port ++ " 在 " ++ timeout ++ " 毫秒内未就绪，节点切换与搜索可能不可用。");
+	return true;
+};
+
 // 重启xray
 restart = function(editor,outbound){
 	import debug
@@ -209,9 +266,8 @@ restart = function(editor,outbound){
 	// reset，不使用代理
 	..sysProxy.reset(false);
 
-	socksProxyPort = inbounds[1].port;  
-	httpProxPort = inbounds[2].port;
-	apiPort = inbounds[3].port;
+	// 只读取 SOCKS 基准端口；HTTP/API 都由它派生（见下面的默认值与端口保底段落）
+	socksProxyPort = inbounds[1].port;
 	// 【已废弃】inbounds[4]/[5] 是「搜索器 socks/http 固定端口」，属于失效的旧功能：
 	//   这两个入站在生成内核配置时就会被移除（见 configJson.write 中的 cleanInbounds），
 	//   槽位端口现已改为「交给系统自动分配」，因此不再读取/使用这两个配置项。
@@ -238,12 +294,12 @@ restart = function(editor,outbound){
 	// 【注意】不要改写 self.searcherSlotMax：它是硬上限（50），getSearcherSlotCount 依赖它，
 	//   若把它改成当前实际槽位数，下次分档计算就会被错误压低（例如 45 个并发只算出 10）。
 	
-	// 主端口默认值（只填默认值；可用性探测与「整体后移」见下面「端口保底」段落）
-	// 49152是默认动态端口范围的开始端口，49152-65535
-	// 如果没有设置端口，或者设置端口的是动态端口，那么就使用默认提供的端口
-	if( (! socksProxyPort) || socksProxyPort >=  49152 ){ socksProxyPort = 1081 }
-	if( (! httpProxPort) || httpProxPort >=  49152 ){ httpProxPort = 1082 }
-	if( (! apiPort) || apiPort >=  49152 ){ apiPort = 1083 }
+	// === 端口基准：SOCKS = N → HTTP = N+1 → API = N+2 ===
+	// 默认基准 10001；未设置、或超出常规端口范围（>49149）时回退到默认值。
+	// 【设计】HTTP/API 不再从配置读取，一律由 SOCKS 派生。
+	if( (! socksProxyPort) || socksProxyPort < 1 || socksProxyPort > 49149 ){ socksProxyPort = 10001 }
+	httpProxPort = socksProxyPort + 1;
+	apiPort = socksProxyPort + 2;
 	
 	// 停止各种core
 	closeApiClient();   //★ 旧连接随旧内核失效，先关闭（下次取用时按新 apiPort 重建）
@@ -260,48 +316,62 @@ restart = function(editor,outbound){
 	
 	// === 端口保底：主端口被占用时「整体后移」 ===
 	// Xray 遇到入站端口冲突会直接静默退出（日志提示「已启动代理服务器」但代理实际不可用），
-	// 因此启动前必须确认端口可用；被占用则把所有主端口统一后移，并写回配置持久化。
-	var portShift = 0;
-	var portAllocated = false;   // ★ 是否启用了「系统分配」的临时端口（仅本次运行有效，不写入配置）
-	for(i=1;10;1){
-		if( ! (isPortOccupied(socksProxyPort) || isPortOccupied(httpProxPort) || isPortOccupied(apiPort)) ) break;
-		
-		// 【注意】先判边界再后移：保证端口始终落在有效范围内（否则会把非法端口写进配置）
-		if(socksProxyPort + 10 > 65535 || httpProxPort + 10 > 65535 || apiPort + 10 > 65535){
-			..publish("uiCommand.print","警告：主端口已超出有效范围，无法继续自动避让端口占用！");
-			break;
+	// 因此启动前必须确认端口可用。
+	//
+	// 【基准】只看 SOCKS 端口：SOCKS = N → HTTP = N+1 → API = N+2，整组一起探测。
+	// 【避让】不成功就把基准 +10 再试，不设次数上限；基准越过上限（PORT_BASE_MAX）
+	//         后回绕到 2001 继续探测（wrap-around），整圈都不可用时才交给系统分配。
+	// 【持久化】这里的结果只对本次运行有效，绝不写回配置：
+	//         配置里只有 SOCKS 端口，且只在「高级配置」页点击保存按钮时才写入。
+	var PORT_WRAP_MIN = 2001;    // 回绕起点
+	var PORT_BASE_MAX = 49149;   // 基准上限（保证 SOCKS+2 仍在常规端口范围内）
+
+	// 判定某个基准端口是否整组（N / N+1 / N+2）都空闲
+	var portTrioFree = function(basePort){
+		if( !basePort || basePort < 1 || basePort + 2 > 65535 ) return false;
+		return !( isPortOccupied(basePort) || isPortOccupied(basePort + 1) || isPortOccupied(basePort + 2) );
+	}
+
+	var startPort = socksProxyPort;   // 首轮起点（用于日志）
+	var basePort = startPort;
+	var wrapped = false;              // 是否已回绕到 2001
+	var found = portTrioFree(basePort);
+
+	// guard 只是防死循环的保险：两轮步数（约 8600 步）远小于该上限
+	var guard = 0;
+	while( !found && guard < 10000 ){
+		guard = guard + 1;
+		basePort = basePort + 10;
+		if( basePort > PORT_BASE_MAX ){
+			if( wrapped ) break;      // 回绕后再次越界 ⇒ 整圈都不可用
+			wrapped = true;
+			basePort = PORT_WRAP_MIN;
 		}
-		
-		socksProxyPort = socksProxyPort + 10;
-		httpProxPort = httpProxPort + 10;
-		apiPort = apiPort + 10;
-		portShift = portShift + 10;
+		found = portTrioFree(basePort);
 	}
-	
-	// 先保存「避让结果」：即使最终仍未避让成功也要保存 ——
-	// 这样下次启动可以从这个新位置接着避让（而不是每次都从默认端口重新开始）。
-	if(portShift > 0){
-		inbounds[1].port = socksProxyPort;
-		inbounds[2].port = httpProxPort;
-		inbounds[3].port = apiPort;
-		..config.core.save();
-		
-		..publish("uiCommand.print","检测到主端口被占用，已整体后移 " + portShift + " → SOCKS:" + socksProxyPort + " HTTP:" + httpProxPort + " API:" + apiPort);
+
+	if( found ){
+		socksProxyPort = basePort;
+		httpProxPort = basePort + 1;
+		apiPort = basePort + 2;
+		if( basePort != startPort ){
+			..publish("uiCommand.print","检测到主端口被占用，本次使用 SOCKS:" + socksProxyPort + " HTTP:" + httpProxPort + " API:" + apiPort + "（仅本次运行有效，不写入配置）");
+		}
 	}
-	
-	// ★ 兜底保险：连续避让 10 次后主端口仍被占用时，不再带着「仍被占用的端口」继续启动
-	//   （那样 Xray 会因入站端口冲突静默退出，表现为日志显示「已启动代理服务器」但代理实际不可用），
-	//   改为交由系统分配一组空闲端口。
-	//   【注意】循环结束后必须重新判定端口状态：原逻辑在循环结束后没有再做检查。
-	//   【注意】这里分配的端口只用于本次运行，不写回配置（上面保存的是避让结果）。
-	if( isPortOccupied(socksProxyPort) || isPortOccupied(httpProxPort) || isPortOccupied(apiPort) ){
-		var ports = getAllocatablePorts(3);
-		if(ports){
-			socksProxyPort = ports[1];
-			httpProxPort = ports[2];
-			apiPort = ports[3];
-			portAllocated = true;
-			..publish("uiCommand.print","警告：主端口连续避让后仍被占用，已临时由系统分配空闲端口（仅本次运行有效，不写入配置）→ SOCKS:" + socksProxyPort + " HTTP:" + httpProxPort + " API:" + apiPort);
+	else {
+		// 兜底：整圈都找不到可用的基准端口时，由系统分配一组「连续」端口（保持 +1/+2 布局）
+		var sysBase;
+		for(i=1;200;1){
+			var p = ..wsock.tcp.server.getFreePort("127.0.0.1");
+			if( !p ) continue;
+			if( p < PORT_WRAP_MIN || p > PORT_BASE_MAX ) continue;
+			if( portTrioFree(p) ){ sysBase = p; break; }
+		}
+		if( sysBase ){
+			socksProxyPort = sysBase;
+			httpProxPort = sysBase + 1;
+			apiPort = sysBase + 2;
+			..publish("uiCommand.print","警告：整段端口都被占用，已临时由系统分配一组连续空闲端口（仅本次运行有效，不写入配置）→ SOCKS:" + socksProxyPort + " HTTP:" + httpProxPort + " API:" + apiPort);
 		}
 		else {
 			..publish("uiCommand.print","警告：无法分配空闲端口（端口资源异常），代理可能无法正常工作！");
@@ -417,18 +487,27 @@ restart = function(editor,outbound){
 		}
 		prcsxray.assignToJobObject(process.job.limitKill);
 		prcsxray.codepage = 65001;	
+		
+		// 【关键】启动校验：popen 成功 ≠ 内核启动成功。
+		//   非法出站（例如 vless 无 TLS 却用公网地址）会让 Xray 打印
+		//   "Failed to start: ..." 后立即退出，而原代码在这里无条件发布
+		//   「已启动代理服务器」，随后的每次 API 调用就只报「无法连接 Xray API」。
+		//   必须先确认「进程存活 + API 端口已监听」，失败时把内核原始报错回显出来。
+		var startupOk,startupErr = waitCoreReady(apiPort,10000);
+		if(!startupOk){
+			if( nexCore ){ nexCore.stop(); }
+			xrayStarting = false;
+			if( startupErr ){ ..publish("uiCommand.print",tostring(startupErr)); }
+			return false,startupErr;
+		}
+		
 		prcsxray.logResponse(editor);  
 		
-		// 【注意】portAllocated 为真时，当前端口是「系统临时分配」的，
-		//   不写回配置（下次启动仍从配置里保存的「避让结果」继续避让）。
-		//   内核 config.json 用的是 socksProxyPort 等运行时变量，与此处的 inbounds 持久化无关，
-		//   因此这里不写回不影响本次内核启动。
-		if(!portAllocated){
-			inbounds[1].port = socksProxyPort;
-			inbounds[2].port = httpProxPort;
-			inbounds[3].port = apiPort;   // 【修正】原写法是 apiPort = inbounds[3].port（只读回），会导致 API 端口变更不生效
-			..config.core.save();
-		}
+		// 【设计】运行期端口一律不写回配置：
+		//   配置里只保存 SOCKS 端口，且只在「高级配置」页点击保存按钮时写入
+		//   （见 advancedConfig 的 btnUpdate）；HTTP/API 由 SOCKS 派生，从不保存。
+		//   内核 config.json 用的是 socksProxyPort / httpProxPort / apiPort 等运行时变量，
+		//   因此这里不写回配置不影响本次内核启动，只是「本次使用的端口不进配置」。
 	}
 	
 	..publish("uiCommand.print","已启动代理服务器，SOCKS端口:" + socksProxyPort + " HTTP端口:" + httpProxPort) 
@@ -511,6 +590,13 @@ addOutbound = function(frmXray,editor,outbound,proxyTag,outConfigJsonName){
 		return true;
 	}
 
+	// 【关键】内核进程已退出时（典型原因：当前出站节点配置非法，导致 Xray 启动即退出），
+	//   gRPC 只会报「无法连接 Xray API: 127.0.0.1:端口」，把真实原因掩盖掉。
+	//   这里先判内核存活，给出可诊断的错误信息。
+	if(!prcsxray.stillActive()){
+		return null,"Xray 内核进程已退出，无法通过 API 添加出站（请检查当前出站节点配置，例如 vless 是否缺少 TLS）";
+	}
+
 	var corePath = getPath(editor.hwnd);
 	if(!corePath){
 		xrayStarting = false;
@@ -529,6 +615,13 @@ addOutbound = function(frmXray,editor,outbound,proxyTag,outConfigJsonName){
 deleteOutbound = function(editor,outbound,proxyTag,outConfigJsonName){
 	import debug
 	import debug.log
+	// 【关键】内核未启动或进程已退出时，gRPC 只会报「无法连接 Xray API」，掩盖真实原因
+	if(!prcsxray){
+		return null,"Xray 内核未启动，无法通过 API 删除出站";
+	}
+	if(!prcsxray.stillActive()){
+		return null,"Xray 内核进程已退出，无法通过 API 删除出站";
+	}
 	var ok,err = grpcRemoveOutbound(proxyTag);
 	if(!ok){
 		debug.log.print("gRPC 删除出站失败",proxyTag,tostring(err));

@@ -10,7 +10,8 @@ chkLan={cls="plus";text="允许来自局域网的连接";left=276;top=397;right=
 chkSystemStart={cls="plus";text="允许开机启动 WinXray";left=276;top=476;right=792;bottom=507;align="left";bgcolor=0xFFFFFF;db=1;dl=1;font=LOGFONT(h=-16);iconStyle={align="left";font=LOGFONT(h=-16;name='FontAwesome')};iconText='\uF0C8';notify=1;textPadding={left=19};z=17};
 editApiPort={cls="plus";left=456;top=127;right=509;bottom=151;align="left";bgcolor=0xFFFFFF;border={bottom=1;color=0x808080};db=1;dl=1;editable="edit";font=LOGFONT(h=-16);textPadding={bottom=1};z=33};
 editHttpPort={cls="plus";left=262;top=126;right=315;bottom=150;align="left";bgcolor=0xFFFFFF;border={bottom=1;color=0x808080};db=1;dl=1;editable="edit";font=LOGFONT(h=-16);textPadding={bottom=1};z=14};
-editLanHttpProxy={cls="plus";left=282;top=282;right=698;bottom=306;align="left";bgcolor=0xFFFFFF;border={bottom=1;color=0x808080};db=1;dl=1;editable="edit";font=LOGFONT(h=-16);textPadding={bottom=1};z=34};
+editLanHttpProxy={cls="plus";left=693;top=282;right=880;bottom=306;align="left";bgcolor=0xFFFFFF;border={bottom=1;color=0x808080};db=1;dl=1;editable="edit";font=LOGFONT(h=-16);textPadding={bottom=1};z=34};
+editLanSocksProxy={cls="plus";left=238;top=282;right=439;bottom=306;align="left";bgcolor=0xFFFFFF;border={bottom=1;color=0x808080};db=1;dl=1;editable="edit";font=LOGFONT(h=-16);textPadding={bottom=1};z=41};
 editLanPacUrl={cls="plus";left=280;top=357;right=699;bottom=381;align="left";bgcolor=0xFFFFFF;border={bottom=1;color=0x808080};db=1;dl=1;editable="edit";font=LOGFONT(h=-16);textPadding={bottom=1};z=11};
 editPacPort={cls="plus";left=680;top=94;right=760;bottom=118;align="left";bgcolor=0xFFFFFF;border={bottom=1;color=0x808080};db=1;dl=1;editable="edit";font=LOGFONT(h=-16);textPadding={bottom=1};z=2};
 editPacUrl={cls="plus";left=278;top=318;right=697;bottom=342;align="left";bgcolor=0xFFFFFF;border={bottom=1;color=0x808080};db=1;dl=1;editable="edit";font=LOGFONT(h=-16);textPadding={bottom=1};z=8};
@@ -29,7 +30,8 @@ radioSocksProxy={cls="plus";text="SOCKS4";left=273;top=205;right=371;bottom=236;
 static={cls="static";text="SOCKS 代理服务端口：";left=68;top=95;right=266;bottom=121;align="right";bgcolor=0xFFFFFF;db=1;dl=1;font=LOGFONT(h=-16);transparent=1;z=4};
 static10={cls="static";text="PAC代理模式：";left=8;top=170;right=266;bottom=196;align="right";bgcolor=0xFFFFFF;db=1;dl=1;font=LOGFONT(h=-16);transparent=1;z=30};
 static11={cls="static";text="全局代理模式：";left=8;top=208;right=266;bottom=234;align="right";bgcolor=0xFFFFFF;db=1;dl=1;font=LOGFONT(h=-16);transparent=1;z=31};
-static12={cls="static";text="局域网HTTP代理地址：";left=49;top=288;right=266;bottom=314;align="right";bgcolor=0xFFFFFF;db=1;dl=1;font=LOGFONT(h=-16);notify=1;transparent=1;z=35};
+static12={cls="static";text="局域网 HTTP 代理：";left=445;top=288;right=687;bottom=314;align="right";bgcolor=0xFFFFFF;db=1;dl=1;font=LOGFONT(h=-16);notify=1;transparent=1;z=35};
+staticLanSocks={cls="static";text="局域网 SOCKS 代理：";left=10;top=288;right=232;bottom=314;align="right";bgcolor=0xFFFFFF;db=1;dl=1;font=LOGFONT(h=-16);notify=1;transparent=1;z=42};
 static13={cls="static";text="旧功能，已失效";left=495;top=132;right=753;bottom=158;align="right";bgcolor=0xFFFFFF;db=1;dl=1;font=LOGFONT(h=-16);transparent=1;z=37};
 static15={cls="static";text="后台搜索并发数：";left=21;top=60;right=266;bottom=86;align="right";bgcolor=0xFFFFFF;db=1;dl=1;font=LOGFONT(h=-16);transparent=1;z=38};
 static2={cls="static";text="PAC 端口：";left=551;top=94;right=681;bottom=120;align="right";bgcolor=0xFFFFFF;db=1;dl=1;font=LOGFONT(h=-16);transparent=1;z=6};
@@ -59,6 +61,20 @@ winform.editSocksPort.skin(style.edit);
 winform.editPacPort.skin(style.edit);
 winform.editPacUrl.editBox.readonly = true;
 winform.editLanHttpProxy.editBox.readonly = true;
+winform.editLanSocksProxy.editBox.readonly = true;
+
+// 【设计】HTTP/API 端口由 SOCKS 派生（+1 / +2），不允许手工修改
+winform.editHttpPort.editBox.readonly = true;
+winform.editApiPort.editBox.readonly = true;
+
+// SOCKS 端口输入时，实时刷新两个派生端口的显示
+winform.editSocksPort.editBox.onChange = function(){
+	var n = tonumber(winform.editSocksPort.text);
+	if(n){
+		winform.editHttpPort.text = n + 1;
+		winform.editApiPort.text = n + 2;
+	}
+}
 
 import win.ui.tooltip;
 var tooltipCtrl = win.ui.tooltip( winform );
@@ -96,9 +112,12 @@ subscribe("sysProxy.modeChanged",function(mode){
 import xray.core;
 var onInboundsUpdated = function(){
 	var inbounds = ..config.core.default[["inbounds"]];
-	winform.editSocksPort.text = xray.core.socksProxyPort || inbounds[[1]][["port"]] || 1081;
-	winform.editHttpPort.text = xray.core.httpProxyPort || inbounds[[2]][["port"]] || 1082;
-	winform.editApiPort.text = xray.core.apiPort || inbounds[[3]][["port"]] || 1083;
+	// 【设计】端口以 SOCKS 为基准：SOCKS = N → HTTP = N+1 → API = N+2
+	// 优先显示运行时实际使用的端口（可能因端口保底而临时漂移），否则用配置里的 SOCKS 端口。
+	var socksPort = xray.core.socksProxyPort || inbounds[[1]][["port"]] || 10001;
+	winform.editSocksPort.text = socksPort;
+	winform.editHttpPort.text = socksPort + 1;
+	winform.editApiPort.text = socksPort + 2;
 	// 【已废弃】搜索器 socks/http 固定端口：槽位端口已改为「交给系统自动分配」，
 	// 界面上的搜索器 HTTP 端口输入框保留但留空（不再参与任何逻辑）。
 	winform.editSearcherHttpPort.text = "";
@@ -120,9 +139,11 @@ var onInboundsUpdated = function(){
 		function(lanIp){
 			winform.lanIpCache = lanIp;   // 缓存，供右键菜单使用（避免再次 DNS 查询）
 			winform.editLanHttpProxy.text = lanIp ? (lanIp ++ ":" ++ winform.editHttpPort.text) : "";
+			winform.editLanSocksProxy.text = lanIp ? (lanIp ++ ":" ++ winform.editSocksPort.text) : "";
 		}
 	);
 	winform.editLanHttpProxy.disabled = !winform.chkLan.checked;
+	winform.editLanSocksProxy.disabled = !winform.chkLan.checked;
 }
 
 subscribe("config.core.changed",function(){
@@ -162,64 +183,32 @@ winform.btnUpdate.oncommand = function(id,event){
 	import debug
 	import debug.log
 
-	//socks代理端口
-	var client = wsock.tcp.client();  
+	// === 端口：只保存 SOCKS 基准端口 ===
+	// 【设计】HTTP/API 由 SOCKS 派生（+1 / +2），不单独保存、也不允许手工修改。
+	var client = wsock.tcp.client();
 	var oldPort = xray.core.socksProxyPort;
-	var port = tonumber(winform.editSocksPort.text) 
-	if( tonumber(port)
-		&& tonumber(port) != oldPort
-		&& client.connectTimeout("127.0.0.1",tonumber(port) ,0.5) ){
-		winform.editSocksPort.editBox.showErrorTip(,"端口"+tonumber(port)+"已被占用");
+	var port = tonumber(winform.editSocksPort.text);
+	if( !port || port < 1 || port > 49149 ){
+		winform.editSocksPort.editBox.showErrorTip(,"请输入 1~49149 之间的端口号（HTTP/API 会自动顺延）");
 		winform.btnUpdate.disabledText = null;
-		return client.close(); 
-	} 
-	client.close();  
-	
-	var restartCore = false;
-	
-	config.core.default.inbounds[1]["port"]  = port;
-	if(port!=oldPort){ 
-		restartCore = true;
-	}	
-	
-	//http代理端口
-	var client = wsock.tcp.client();  
-	oldPort = xray.core.httpProxPort;
-	port = tonumber(winform.editHttpPort.text) 
-	if( tonumber(port)
-		&& tonumber(port) != oldPort
-		&& client.connectTimeout("127.0.0.1",tonumber(port) ,0.5) ){
-		winform.editHttpPort.editBox.showErrorTip(,"端口"+tonumber(port)+"已被占用");
+		return client.close();
+	}
+	if( port != oldPort && client.connectTimeout("127.0.0.1",port ,0.5) ){
+		winform.editSocksPort.editBox.showErrorTip(,"端口"+port+"已被占用");
 		winform.btnUpdate.disabledText = null;
-		return client.close(); 
-	} 
-	client.close();  
-	
-	
-	config.core.default.inbounds[2]["port"]  = port;
-	if(port!=oldPort){
-		restartCore = true;
-	}		
-	
+		return client.close();
+	}
+	client.close();
 
-	//api端口
-	var client = wsock.tcp.client();  
-	oldPort = xray.core.apiPort;
-	port = tonumber(winform.editApiPort.text) 
-	if( tonumber(port)
-		&& tonumber(port) != oldPort
-		&& client.connectTimeout("127.0.0.1",tonumber(port) ,0.5) ){
-		winform.editApiPort.editBox.showErrorTip(,"端口"+tonumber(port)+"已被占用");
-		winform.btnUpdate.disabledText = null;
-		return client.close(); 
-	} 
-	client.close();  
-	
-	
-	config.core.default.inbounds[3]["port"]  = port;
+	var restartCore = false;
+
+	config.core.default.inbounds[1]["port"] = port;
 	if(port!=oldPort){
 		restartCore = true;
-	}	
+	}
+	// 同步界面上的派生端口显示（HTTP/API 不写入配置）
+	winform.editHttpPort.text = port + 1;
+	winform.editApiPort.text = port + 2;
 	
 	//PAC端口
 	var client = wsock.tcp.client();  
@@ -402,14 +391,31 @@ winform.editLanHttpProxy.editBox.enablePopMenu(function(){
 	}
 } )
 
+winform.editLanSocksProxy.editBox.enablePopMenu(function(){
+	return {
+			{ "复制局域网SOCKS代理地址 " ++ winform.editLanSocksProxy.text;
+				function(id){ 
+					win.clip.write(winform.editLanSocksProxy.text)
+				}
+			};
+			{ "复制SOCKS代理端口 " ++ winform.editSocksPort.text;
+				function(id){ 
+					win.clip.write(winform.editSocksPort.text)
+				}
+			};
+	}
+} )
+
 winform.editPacUrl.setCueBannerText("当前未启用本机PAC代理");
 winform.editLanPacUrl.setCueBannerText("当前未启用局域网PAC代理");
 winform.editLanHttpProxy.setCueBannerText("当前未允许来自局域网的连接");
+winform.editLanSocksProxy.setCueBannerText("当前未允许来自局域网的连接");
 
 winform.chkLan.oncommand = function(id,event){
     winform.editLanPacUrl.editBox.setsel(0);
 	winform.editLanPacUrl.disabled = !winform.chkLan.checked;
 	winform.editLanHttpProxy.disabled = !winform.chkLan.checked;
+	winform.editLanSocksProxy.disabled = !winform.chkLan.checked;
 	winform.btnOpenFirewall.disabled = !winform.chkLan.checked;
 }
 

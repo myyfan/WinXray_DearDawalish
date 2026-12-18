@@ -64,6 +64,12 @@ if(!config.subscribe.updateIntervalHours || config.subscribe.updateIntervalHours
 	config.subscribe.updateIntervalHours = 12;
 }
 
+// 上次自动更新订阅的时间（Unix 秒）。0 = 从未更新过。
+// 持久化保存，重启程序后据此计算下一轮，不会因为重启就把周期重新计时。
+if(config.subscribe.lastAutoUpdateTime === null){
+	config.subscribe.lastAutoUpdateTime = 0;
+}
+
 if(!config.subscribe.subscribeUrls){
 	config.subscribe.subscribeUrls = {
 		fields =  {"";"checked";"ps";"url";}

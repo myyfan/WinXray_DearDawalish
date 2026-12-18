@@ -566,6 +566,8 @@ publish("uiCommand.HotkeyChanged");
 mainForm.scheduleSubscriptionUpdate() 立刻重新排程。
 */
 var subUpdateTimerId;
+var SUB_FIRST_WAIT_SEC = 600;	// 启动后至少等 10 分钟（等内核/网络就绪）
+var SUB_TICK = 60 * 1000;		// 每分钟检查一次
 
 mainForm.scheduleSubscriptionUpdate = function(){
 	win.clearTimeout(subUpdateTimerId);
@@ -576,40 +578,90 @@ mainForm.scheduleSubscriptionUpdate = function(){
 	}
 
 	//每轮都重新读取小时数：这样改配置后，下一轮立即按新周期走
-	var nextPeriod = function(){
+	var periodSec = function(){
 		var hours = tonumber(config.subscribe.updateIntervalHours);
 		if(!hours || hours <= 0) hours = 12;
-		return math.floor(hours * 3600 * 1000);
+		return math.floor(hours * 3600);
 	};
 
-	var arming;
-	arming = function(delay){
-		subUpdateTimerId = win.setTimeout(function(){
-			subUpdateTimerId = null;
+	var nowSec = lambda () tonumber(time());
 
-			//组织「已启用」的订阅地址，与「更新订阅」按钮的逻辑保持一致
-			var outbondSubscribeUrlMap = {};
-			var cfgSubscribeUrls = config.subscribe.subscribeUrls;
-			for(i=#cfgSubscribeUrls;1;-1){
-				var sub = cfgSubscribeUrls[i];
-				if( sub && sub.checked === "启用" && #sub.url ){
-					outbondSubscribeUrlMap[sub.url] = true;
-				}
-			}
+	//下次该执行的时间点（Unix 秒）
+	var startSec = nowSec();
+	var earliest = startSec + SUB_FIRST_WAIT_SEC;
 
-			if(table.count(outbondSubscribeUrlMap)){
-				import xray.outbounds;
-				xray.outbounds.updateSubscription(outbondSubscribeUrlMap);
-			}
+	var nextRunSec;
+	{
+		var last = tonumber(config.subscribe.lastAutoUpdateTime);
+		nextRunSec = ( last && last > 0 ) ? ( last + periodSec() ) : earliest;
+		if( nextRunSec < earliest ) nextRunSec = earliest;
+	}
 
-			//排下一次（期间用户可能已经取消勾选）
-			if(config.subscribe.autoUpdateOnStartup){
-				arming(nextPeriod());
+	var runOnce = function(){
+		//组织「已启用」的订阅地址，与「更新订阅」按钮的逻辑保持一致
+		var outbondSubscribeUrlMap = {};
+		var cfgSubscribeUrls = config.subscribe.subscribeUrls;
+		for(i=#cfgSubscribeUrls;1;-1){
+			var sub = cfgSubscribeUrls[i];
+			if( sub && sub.checked === "启用" && #sub.url ){
+				outbondSubscribeUrlMap[sub.url] = true;
 			}
-		},delay);
+		}
+
+		if(!table.count(outbondSubscribeUrlMap)){
+			return;
+		}
+
+		import xray.outbounds;
+		xray.outbounds.updateSubscription(outbondSubscribeUrlMap);
 	};
 
-	arming(10 * 60 * 1000); //首次：启动后 10 分钟
+	/*
+	★ 为什么改成「每分钟检查一次」，而不是「一次性排到 4 小时后」：
+
+	  1) lib\xray\saveAsync.aardio 保存配置时会【丢弃 WM_TIMER】（第 127~136 行），
+	     而它每 10 分钟保存一次、每次耗时 60~78 秒。
+	     实测（8 秒定时器 / 6~9 秒丢弃窗口）：定时器在 16 秒才触发
+	     —— 被吃掉一次 WM_TIMER，就要再等一个【完整周期】。
+	     对 4 小时的定时器来说，撞上一次就是再等 4 小时。
+	     改成 1 分钟粒度后，最坏只晚 1 分钟。
+
+	  2) Windows 休眠/待机期间 SetTimer 不推进，长延时会被整体推迟；
+	     这里用「墙钟时间」判断是否到点，睡醒后立刻补跑。
+
+	  3) 更新过程中任何异常都会让「一次性定时器 + 末尾续排」的链条断掉，
+	     之后再也不会自动更新（实测：抛异常后只执行 1 次，永不再排）。
+	     这里用 call 包住，且无论成败都继续排下一轮。
+	*/
+	var tick;
+	tick = function(){
+		subUpdateTimerId = null;
+
+		if(!config.subscribe.autoUpdateOnStartup){
+			return;
+		}
+
+		if( nowSec() >= nextRunSec ){
+			import debug.log;
+			debug.log.print("[订阅] 自动更新开始（周期 " ++ periodSec() ++ " 秒）");
+
+			var ok,err = call(runOnce);
+			if(!ok){
+				debug.log.print("[订阅] 自动更新失败：", tostring(err));
+			}
+
+			//记录本次执行时间：重启后据此计算下次，不会因为重启就把周期清零
+			config.subscribe.lastAutoUpdateTime = tonumber(time());
+			config.subscribe.save();
+
+			nextRunSec = nowSec() + periodSec();
+			debug.log.print("[订阅] 下次自动更新：", tostring(time(nextRunSec),"%Y-%m-%d %H:%M:%S"));
+		}
+
+		subUpdateTimerId = win.setTimeout(tick, SUB_TICK);
+	};
+
+	subUpdateTimerId = win.setTimeout(tick, SUB_TICK);
 };
 
 mainForm.scheduleSubscriptionUpdate();
